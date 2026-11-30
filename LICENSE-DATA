@@ -1,0 +1,36 @@
+## Data license notice
+
+The data in AniList-DB-Dump (the PostgreSQL, SQLite and DuckDB files published as
+GitHub Releases) comes from a single source: AniList (https://anilist.co), collected
+through its public API.
+
+This project does not own that data and does not license it. Titles, descriptions,
+images, scores, tags, character and staff information and everything else in the
+dumps remain subject to the rights of AniList, its users and the original rights
+holders. Nothing in this repository grants you any rights to that data.
+
+If you use the dumps, you are responsible for following AniList's own terms:
+
+- API Terms of Use: https://docs.anilist.co/guide/terms-of-use
+- Site Terms of Service: https://anilist.co/terms
+
+As of this writing, the API terms include:
+
+- Free for non-commercial use. Commercial use above US$150 of revenue per month
+  needs a commercial license from AniList (contact@anilist.co).
+- Not allowed as a backup or data storage service.
+- Not allowed for hoarding or mass collection of data.
+- Not allowed in competing, non-complementary services (for example anime or manga
+  list and tracker services) unless AniList authorizes it.
+- Naming rules: a project using "AniList" in its name must say it is unofficial
+  (for example "for AniList").
+
+Those terms may change. Check the links above, not this file, for the current text.
+
+Credit AniList as the source of the data wherever you show or redistribute it.
+
+This project is unofficial and is not affiliated with, endorsed by or sponsored by
+AniList.
+
+Code (the workflows and scripts in this repository) is separate from the data and
+is licensed under WTFPL (see LICENSE).

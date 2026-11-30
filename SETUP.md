@@ -172,4 +172,4 @@ The same image works on any host that runs Docker images or Python apps. Set `DA
 
 The weekly dumps are produced by GitHub Actions from a private indexer's database. Setting that up is a maintainer task and only the repository owners can do it. The owner guide is [`.github/ADMIN.md`](https://github.com/eiryui/AniList-DB-Dump/blob/main/.github/ADMIN.md). You do not need any of it to use the dumps.
 
-License: [WTFPL](http://www.wtfpl.net/)
+License: code is [WTFPL](http://www.wtfpl.net/). The data comes from AniList and stays under AniList's [terms](https://docs.anilist.co/guide/terms-of-use); see [LICENSE-DATA](https://github.com/eiryui/AniList-DB-Dump/blob/HEAD/LICENSE-DATA).
