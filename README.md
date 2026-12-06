@@ -10,8 +10,8 @@ Weekly dumps of the AniList database as PostgreSQL, SQLite and DuckDB files, pub
 | | |
 |---|---|
 | Database | online |
-| Total anime | 18,455 |
-| Database size | 224.9 MB |
+| Total anime | 18,456 |
+| Database size | 225.0 MB |
 | Highest anime ID | 220,665 |
 | Latest release | [weekly-2026-12-05](https://github.com/eiryui/AniList-DB-Dump/releases/tag/weekly-2026-12-05) |
 | Next dump | 2026-12-12 00:00 UTC |
