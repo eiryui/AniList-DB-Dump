@@ -113,11 +113,23 @@ jobs:
           set -euo pipefail
           .export-venv/bin/python .github/scripts/build-manifest.py
 
+      - name: Save release stats (shown in the README and on the site)
+        run: |
+          set -euo pipefail
+          # Counts come from the exported SQLite file, so they match the download.
+          IFS='|' read -r total minid maxid < <(python3 -c 'import sqlite3,sys; print(*sqlite3.connect(sys.argv[1]).execute("select count(*), min(id), max(id) from anilist_catalog").fetchone(), sep="|")' "${BASENAME}.sqlite")
+          dbsize=$(psql "$DATABASE_URL" -X -Atc 'select pg_database_size(current_database())')
+          tables=$(jq '.tables | length' pg-counts.json)
+          jq -n --argjson total "$total" --argjson minid "$minid" --argjson maxid "$maxid" \
+            --argjson size "$dbsize" --argjson tables "$tables" --arg ver "$SERVER_VERSION" \
+            '{anime:{table:"public.anilist_catalog",total:$total,min_id:$minid,max_id:$maxid},
+              db:{size_bytes:$size,tables:$tables,server:$ver}}' > "STATS-${TAG}.json"
+
       - name: List files and checksum
         run: |
           set -euo pipefail
           # Plain, uncompressed files. No zip archives, no encryption.
-          files=("${BASENAME}.dump" "${BASENAME}.sql" "${BASENAME}.sqlite" "${BASENAME}.duckdb" "MANIFEST-${TAG}.json")
+          files=("${BASENAME}.dump" "${BASENAME}.sql" "${BASENAME}.sqlite" "${BASENAME}.duckdb" "MANIFEST-${TAG}.json" "STATS-${TAG}.json")
           printf '%s\n' "${files[@]}" > assets.txt
           sums="SHA256SUMS-${TAG}.txt"
           xargs sha256sum < assets.txt > "$sums"
@@ -141,6 +153,7 @@ jobs:
               *.sqlite)        echo "**SQLite**: one database file, data only" ;;
               *.duckdb)        echo "**DuckDB**: one database file with real types, data only" ;;
               MANIFEST-*.json) echo "Row counts per table in every file" ;;
+              STATS-*.json)    echo "Anime count, ID range and database size at dump time" ;;
               SHA256SUMS-*)    echo "Checksums, verify with \`sha256sum -c\`" ;;
               *)               echo "" ;;
             esac

@@ -191,13 +191,12 @@ async function load(){
   const p=$("#pill");
   try{
     const s=await (await fetch("stats.json?"+Date.now())).json(),d=s.db||{},r=s.release||{};
-    const old=(Date.now()-new Date(s.checked_at))>13*36e5,note=s.online?"":"last known value";
-    p.className=!s.online?"off":old?"stale":"on";
-    p.innerHTML=(!s.online?"Database offline":old?"Status out of date":"Database online")+` <small>\u00b7 checked ${ago(s.checked_at)}</small>`;
+    p.className=r.tag?"on":"stale";
+    p.innerHTML=r.tag?`Data from latest release <small>\u00b7 ${ago(r.published_at)}</small>`:"No release yet";
     const a=s.anime||{};
-    if(a.total!=null){countUp(a.total);$("#s-total").textContent=note||(a.max_id!=null?"Highest ID "+nf.format(a.max_id):"in the database")}
+    if(a.total!=null){countUp(a.total);$("#s-total").textContent=a.max_id!=null?"Highest ID "+nf.format(a.max_id):"in the latest release"}
     else set("total","--","not available yet");
-    set("size",bytes(d.size_bytes),note||(d.server?"Postgres "+d.server:""));
+    set("size",bytes(d.size_bytes),(d.server?"Postgres "+d.server:""));
     set("last",ago(r.published_at),r.tag?r.tag+" \u00b7 "+bytes(r.size):"no release yet");
     const nd=s.next_dump?new Date(s.next_dump.replace(" 00:00 UTC","T00:00:00Z")):null;
     if(nd&&!isNaN(nd)){const days=Math.max(0,Math.ceil((nd-Date.now())/864e5));

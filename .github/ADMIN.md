@@ -10,12 +10,12 @@ How to set up the dump workflows in this repo and connect them to the AniList-In
 AniList-Indexer (private)  --writes-->  Supabase Postgres  --read by-->  GitHub Actions (this repo)
                                                                               |
                                   Releases (dumps)  <--  Weekly / Manual  ----+
-                                  Pages site + stats  <--  Status and site  --+
+                                  Pages site + stats  <--  Status and site  (reads the latest release)
                                   sample/sample.sql  <--  Sample dump  -------+
 ```
 
 - The **indexer** crawls AniList and keeps the Postgres tables up to date.
-- The **workflows** in this repo never write to that database. They `pg_dump` it, make a plain `.sql`, export SQLite and DuckDB files, publish a release, and update the status page.
+- The **workflows** in this repo never write to that database. They `pg_dump` it, make a plain `.sql`, export SQLite and DuckDB files, publish a release, and update the stats page from that release.
 - **AniServe** (public, separate repo) is a downstream consumer of the released files and has nothing to do with this setup.
 
 Set things up in this order: database, indexer, secrets, Pages, first dump.
@@ -26,12 +26,12 @@ You need a Supabase project (any PostgreSQL server that GitHub runners can reach
 
 | Table | Role |
 |---|---|
-| `anilist_catalog` | The anime. Required. Needs an `id` and a `popularity` column (the status page and sample use them) |
+| `anilist_catalog` | The anime. Required. Needs an `id` and a `popularity` column (the release stats and sample use them) |
 | `anilist_detail_pages` | Paged characters and recommendations |
 | `anilist_index_state` | Indexer bookkeeping, such as last refresh times |
 | `anilist_missing_ids` | IDs the indexer could not fetch |
 
-The table and column names are fixed in the workflows. If the indexer ever renames them, change them in `status.yml` and `sample-dump.yml`.
+The table and column names are fixed in the workflows. If the indexer ever renames them, change them in `_dump.yml` and `sample-dump.yml`.
 
 ## 2. AniList-Indexer
 
@@ -44,7 +44,7 @@ Install and run the indexer by following the instructions in the indexer's own r
    select count(*), min(id), max(id) from public.anilist_catalog;
    ```
 
-   The status page shows these same numbers, so an empty or tiny table here means an empty or tiny release.
+   The stats page shows these numbers as of each release, so an empty or tiny table here means an empty or tiny release.
 3. **Keep it running** on whatever host or schedule you use for it, so each Saturday dump has fresh data. The workflows do not start or stop the indexer.
 4. **Do not share its credentials.** The indexer needs write access. The workflows only need to read, and you can give them a separate read-only database role if you prefer (see [Secrets](#3-secrets)).
 
@@ -105,7 +105,7 @@ All three are optional. Everything else is fixed in the workflows: the `public` 
 | Weekly | cron, Saturday 00:00 UTC | Dump, then release `weekly-YYYY-MM-DD` |
 | Manual | Run workflow button | Dump, then release `manual-YYYY-MM-DD-HHMM`. Separate from Weekly, so it never resets or skips the schedule. |
 | `_dump.yml` | called by the two above | Shared logic. Dumps PostgreSQL (`.dump` and `.sql`), exports SQLite and DuckDB, checks row counts, writes the release notes, creates the release, prunes |
-| Status and site | every 6 h, after any dump, on push to `site/`, `SETUP.md` or `sample/` | Checks the database, writes `stats.json`, updates the README block, deploys Pages |
+| Status and site | after any dump, on push to `site/`, `SETUP.md` or `sample/` | Reads the latest release, writes `stats.json`, updates the README block, deploys Pages |
 | Sample dump | after Weekly or Manual, or its own button | Commits `sample/sample.sql`: table definition plus the 20 most popular rows |
 
 Weekly and Manual share a concurrency group, so overlapping runs queue instead of colliding. Each release notes file lists the creation time and the next scheduled Saturday.
@@ -121,19 +121,19 @@ Three formats (PostgreSQL comes as both `.dump` and `.sql`), all plain uncompres
 | SQLite | `anilist-db-dump-<tag>.sqlite` | `export-formats.py`, data only |
 | DuckDB | `anilist-db-dump-<tag>.duckdb` | `export-formats.py`, data only, tables in the `public` schema |
 
-Plus `MANIFEST-<tag>.json` and `SHA256SUMS-<tag>.txt`.
+Plus `MANIFEST-<tag>.json`, `STATS-<tag>.json` and `SHA256SUMS-<tag>.txt`.
 
 The SQLite and DuckDB files are written in one read-only transaction, so they match each other exactly. The `.dump` is taken a moment earlier. The workflow then counts the rows in every file and writes `MANIFEST-<tag>.json`. If the SQLite or DuckDB counts differ from Postgres, the workflow fails and nothing is released. A difference in the `.dump` only raises a warning and `all_match: false` (a running indexer can make this happen). The exports hold data only: no indexes or constraints. Each file must stay under GitHub's 2 GB release asset limit and the workflow warns if one does not. The `.sql` is the largest after the `.duckdb`, so it is the first to drop if a release ever gets too big.
 
 The release notes are built from the same run: type, creation time, next scheduled dump, a file list with sizes, the row-count table, and a short "use it" snippet.
 
-### Status page
+### Stats page
 
-A browser cannot reach Postgres, so the Status workflow does the check and publishes `stats.json`: online or offline, row count and min and max ID of `public.anilist_catalog`, database size, table count, latest release. The landing page reloads it every minute. If the database is offline it shows the last known values, labelled as such. If `stats.json` is older than 13 hours it says the status is out of date.
+The dump saves the anime count, ID range, database size and table count into the release as `STATS-<tag>.json`. The Status and site workflow turns the latest release into `stats.json`, which feeds the README block and the landing page. Nothing is read from the live database, so the numbers match the download. There is no scheduled check. For releases made before `STATS` files existed, only the anime count is shown.
 
 ### Landing page covers
 
-The two rows of covers are read from `sample/sample.sql`, which the Status workflow publishes as `sample.sql` next to the page. The browser pulls the JSON out of each `INSERT` line and shows rank, cover, title, format, year and score. Until the first Sample dump has run, the page falls back to `site/showcase-seed.json`.
+The two rows of covers are read from `sample/sample.sql`, which the Status and site workflow publishes as `sample.sql` next to the page. The browser pulls the JSON out of each `INSERT` line and shows rank, cover, title, format, year and score. Until the first Sample dump has run, the page falls back to `site/showcase-seed.json`.
 
 ## Private data
 
@@ -149,8 +149,7 @@ The default assumes the database only holds public data. If it also holds anythi
 | README or `sample/sample.sql` not updating, only a warning in the log | Branch protection or a ruleset blocks the bot push | Exempt `github-actions[bot]` or allow it to bypass |
 | Pages deploy fails | Pages source is not "GitHub Actions", or Pages is disabled for the org | Fix in Settings > Pages |
 | Landing page says "No stats.json found" | Status workflow has not run | Run it once |
-| Landing page says "status out of date" | Scheduled runs stopped | Check the Actions tab; see the 60-day note under Gotchas |
-| Status page shows "--" for anime counts | `public.anilist_catalog` is missing or has no `id` column | Check the table with the query in [step 2](#2-anilist-indexer) |
+| Database size or highest ID shows "n/a" or "--" | The latest release has no `STATS` file | Run **Manual** once |
 | Sample workflow fails | `public.anilist_catalog` has no `popularity` column, or the table is empty | Run the indexer first, or check the columns |
 | Release has far fewer rows than the previous one | The indexer was reset, is mid-crawl, or points at a different database | Check the row count query in [step 2](#2-anilist-indexer) before publishing; delete the bad release and re-run Manual once the table is right |
 | Release upload fails on a large file | Over the 2 GB asset limit | Drop the file that is too big (for example the `.duckdb`) from `_dump.yml` |

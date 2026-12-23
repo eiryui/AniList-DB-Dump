@@ -1,11 +1,10 @@
 name: AniList-DB-Dump - Status and site
 
-# Checks the database every 6 hours, rebuilds stats.json, updates the README
-# stats block and deploys the landing page + setup page to GitHub Pages.
-# Also runs after every dump and whenever site/ or SETUP.md changes.
+# Builds stats.json from the latest release (never from the live database, so
+# the numbers match the download), updates the README stats block and deploys
+# the landing page + setup page to GitHub Pages.
+# Runs after every dump and whenever site/ or SETUP.md changes.
 on:
-  schedule:
-    - cron: "17 */6 * * *"
   workflow_dispatch:
   workflow_run:
     workflows: ["AniList-DB-Dump - Weekly", "AniList-DB-Dump - Manual", "AniList-DB-Dump - Sample dump"]
@@ -29,64 +28,37 @@ jobs:
     timeout-minutes: 15
     env:
       GH_TOKEN: ${{ github.token }}
-      DATABASE_URL: ${{ secrets.DATABASE_URL }}
     steps:
       - uses: actions/checkout@v4
 
       - name: Build stats.json
         run: |
           set -uo pipefail
-          export PGCONNECT_TIMEOUT=15
-          command -v psql >/dev/null || { sudo apt-get update -qq; sudo apt-get install -y -qq postgresql-client; }
           mkdir -p _site
           cp -r site/. _site/
           cp SETUP.md _site/SETUP.md
           if [ -f sample/sample.sql ]; then cp sample/sample.sql _site/sample.sql; fi
 
-          table=public.anilist_catalog
-          num(){ [[ "${1:-}" =~ ^[0-9]+$ ]] && echo "$1" || echo null; }
-
-          online=false; row=""
-          if psql "$DATABASE_URL" -X -Atc 'select 1' >/dev/null 2>&1; then
-            online=true
-            row=$(psql "$DATABASE_URL" -X -At -F '|' 2>/dev/null <<'SQL'
-          select (select count(*) from public.anilist_catalog),
-                 (select min(id) from public.anilist_catalog),
-                 (select max(id) from public.anilist_catalog),
-                 pg_database_size(current_database()),
-                 (select count(*) from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE'),
-                 current_setting('server_version');
-          SQL
-            ) || row=""
-          fi
-          IFS='|' read -r total minid maxid dbsize tables ver <<< "$row"
-
           # latest release of any kind
           tag=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1 --json tagName --jq '.[0].tagName // empty')
-          rel='{}'
+          rel='{}'; data='{}'
           if [ -n "$tag" ]; then
             rel=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json publishedAt,assets | jq -c --arg t "$tag" --arg r "$GITHUB_REPOSITORY" '
               ([.assets[] | select(.name | endswith(".dump"))][0]) as $a
               | {tag:$t, url:("https://github.com/"+$r+"/releases/tag/"+$t), published_at:.publishedAt,
                  size:($a.size // null), download_url:($a.url // null)}')
+            get(){ gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$1" --output - 2>/dev/null; }
+            # Releases made before STATS files existed only have the row count, in the MANIFEST.
+            data=$(get "STATS-*.json") \
+              || data=$(get "MANIFEST-*.json" | jq -c '{anime:{table:"public.anilist_catalog",total:.tables.anilist_catalog.postgres}}') \
+              || { echo "::error::Could not read stats from release $tag"; exit 1; }
           fi
 
           dow=$(date -u +%u); add=$(( (6 - dow + 7) % 7 )); [ "$add" -eq 0 ] && add=7
           next="$(date -u -d "+${add} days" +%F) 00:00 UTC"
 
-          prev=$(curl -fsSL --max-time 15 "https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}/stats.json" 2>/dev/null || echo '{}')
-          jq -e . >/dev/null 2>&1 <<<"$prev" || prev='{}'
-
-          jq -n --argjson online "$online" --arg now "$(date -u +%FT%TZ)" --argjson prev "$prev" \
-            --argjson rel "$rel" --arg next "$next" --arg table "$table" --arg repo "$GITHUB_REPOSITORY" \
-            --argjson total "$(num "${total:-}")" --argjson minid "$(num "${minid:-}")" --argjson maxid "$(num "${maxid:-}")" \
-            --argjson size "$(num "${dbsize:-}")" --argjson tables "$(num "${tables:-}")" --arg ver "${ver:-}" '
-            {online:$online, checked_at:$now,
-             last_online_at:(if $online then $now else ($prev.last_online_at // null) end),
-             anime:(if $total != null then {table:$table,total:$total,min_id:$minid,max_id:$maxid}
-                    else ($prev.anime // {table:$table,total:null,min_id:null,max_id:null}) end),
-             db:(if $size != null then {size_bytes:$size,tables:$tables,server:$ver} else ($prev.db // null) end),
-             release:$rel, next_dump:$next, repo:$repo}' > _site/stats.json
+          jq -n --argjson data "$data" --argjson rel "$rel" --arg next "$next" --arg repo "$GITHUB_REPOSITORY" \
+            '{anime:($data.anime // {}), db:($data.db // null), release:$rel, next_dump:$next, repo:$repo}' > _site/stats.json
           cat _site/stats.json
 
       - name: Update README stats block
@@ -104,10 +76,10 @@ jobs:
           rel = f"[{r['tag']}]({r['url']})" if r.get("tag") else "none yet"
           block = "\n".join([
             "| | |", "|---|---|",
-            f"| Database | {'online' if s['online'] else 'offline (last known values)'} |",
-            f"| Total anime | {fmt(a['total'])} |",
+            f"| Data as of | {(r.get('published_at') or 'n/a')[:10]} (latest release) |",
+            f"| Total anime | {fmt(a.get('total'))} |",
             f"| Database size | {size(d.get('size_bytes'))} |",
-            f"| Highest anime ID | {fmt(a['max_id'])} |",
+            f"| Highest anime ID | {fmt(a.get('max_id'))} |",
             f"| Latest release | {rel} |",
             f"| Next dump | {s['next_dump']} |",
             f"| Landing page | https://{o.lower()}.github.io/{n}/ |"])
